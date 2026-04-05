@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>YT + SRT Voice Sync</title>
+
+<style>
+body {
+    background:#0d0d0d;
+    color:white;
+    font-family:sans-serif;
+    text-align:center;
+}
+input,button,select{
+    padding:10px;
+    margin:8px;
+}
+#player{
+    margin-top:20px;
+}
+</style>
+
+</head>
+<body>
+
+<h2>🎬 YT + SRT Voice Sync (FIXED)</h2>
+
+<input id="ytLink" placeholder="Paste YouTube link"><br>
+<input type="file" id="srtFile" accept=".srt"><br>
+
+<select id="voiceSelect"></select><br>
+
+<button onclick="startSetup()">Load Video</button>
+
+<div id="player"></div>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+
+<script>
+let player;
+let subtitles = [];
+let voices = [];
+let currentSubtitle = -1;
+let speaking = false;
+
+function extractID(url){
+    let reg = /(?:v=|youtu\\.be\\/)([^&]+)/;
+    let m = url.match(reg);
+    return m ? m[1] : null;
+}
+
+function parseTime(t){
+    let p = t.split(':');
+    let s = p[2].split(',');
+    return (+p[0])*3600 + (+p[1])*60 + (+s[0]) + (+s[1])/1000;
+}
+
+function parseSRT(data){
+    let blocks = data.replace(/\r/g,'').split('\n\n');
+    let result = [];
+
+    for(let b of blocks){
+        let lines = b.split('\n');
+        if(lines.length >=3){
+            let time = lines[1].split(' --> ');
+            result.push({
+                start: parseTime(time[0]),
+                end: parseTime(time[1]),
+                text: lines.slice(2).join(' ')
+            });
+        }
+    }
+    return result;
+}
+
+document.getElementById("srtFile").addEventListener("change", e=>{
+    let file = e.target.files[0];
+    let reader = new FileReader();
+
+    reader.onload = ()=>{
+        subtitles = parseSRT(reader.result);
+        alert("SRT Loaded: "+subtitles.length+" lines");
+    };
+
+    reader.readAsText(file);
+});
+
+function startSetup(){
+    let id = extractID(document.getElementById("ytLink").value);
+
+    if(!id){
+        alert("Invalid YouTube link");
+        return;
+    }
+
+    player = new YT.Player("player",{
+        height:"360",
+        width:"640",
+        videoId:id,
+        events:{
+            onReady:()=>{
+                alert("Press play manually (browser rule)");
+                setInterval(sync,200);
+            }
+        }
+    });
+}
+
+function sync(){
+    if(!player || subtitles.length===0) return;
+
+    let t = player.getCurrentTime();
+
+    for(let i=0;i<subtitles.length;i++){
+        let s = subtitles[i];
+
+        if(t>=s.start && t<=s.end){
+
+            if(currentSubtitle!==i){
+                currentSubtitle = i;
+                speak(s.text);
+            }
+            return;
+        }
+    }
+}
+
+function speak(text){
+    if(speaking) speechSynthesis.cancel();
+
+    let u = new SpeechSynthesisUtterance(text);
+    let v = voices[document.getElementById("voiceSelect").value];
+
+    if(v) u.voice = v;
+
+    speaking = true;
+
+    u.onend = ()=> speaking=false;
+
+    speechSynthesis.speak(u);
+}
+
+function loadVoices(){
+    voices = speechSynthesis.getVoices();
+    let sel = document.getElementById("voiceSelect");
+
+    sel.innerHTML = "";
+
+    voices.forEach((v,i)=>{
+        let o = document.createElement("option");
+        o.value = i;
+        o.textContent = v.name+" ("+v.lang+")";
+        sel.appendChild(o);
+    });
+}
+
+speechSynthesis.onvoiceschanged = loadVoices;
+loadVoices();
+</script>
+
+</body>
+</html>
